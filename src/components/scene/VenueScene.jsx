@@ -1,4 +1,6 @@
 import { Canvas } from '@react-three/fiber';
+import { Environment } from '@react-three/drei';
+import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import DayNightLighting from '../effects/DayNightLighting';
 import RainEffect from '../effects/RainEffect';
 import CrowdSimulation from '../effects/CrowdSimulation';
@@ -22,6 +24,7 @@ export default function VenueScene({
   stageFailure,
   crowdDensity,
   cameraGoal,
+  autoRotate,
   onCameraGoalReached,
 }) {
   const getZone = (id) => zones.find((z) => z.id === id);
@@ -38,7 +41,11 @@ export default function VenueScene({
       }}
     >
       <DayNightLighting isNight={isNight} isRaining={isRaining} />
-      <CameraRig cameraGoal={cameraGoal} onGoalReached={onCameraGoalReached} />
+      <CameraRig
+        cameraGoal={cameraGoal}
+        autoRotate={autoRotate}
+        onGoalReached={onCameraGoalReached}
+      />
 
       <GroundsAndWalkways
         groundsZone={getZone('grounds')}
@@ -116,6 +123,18 @@ export default function VenueScene({
 
       <CrowdSimulation densityKey={crowdDensity} isRaining={isRaining} />
       <RainEffect active={isRaining} />
+
+      <Environment preset={isNight ? 'night' : 'city'} environmentIntensity={isNight ? 0.35 : 0.6} />
+
+      <EffectComposer multisampling={0}>
+        <Bloom
+          intensity={isNight ? 0.65 : 0.3}
+          luminanceThreshold={0.75}
+          luminanceSmoothing={0.3}
+          mipmapBlur
+        />
+        <Vignette eskil={false} offset={0.18} darkness={0.45} />
+      </EffectComposer>
     </Canvas>
   );
 }

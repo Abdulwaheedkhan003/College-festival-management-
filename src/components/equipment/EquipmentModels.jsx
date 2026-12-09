@@ -1,3 +1,7 @@
+import { useMemo } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { createStageLedMaterial } from '../../shaders/stageVisualizerShader';
+
 export default function EquipmentModels({
   type,
   isNight,
@@ -5,6 +9,16 @@ export default function EquipmentModels({
   isAffectedByFailure,
   isRelocated,
 }) {
+  const ledMaterial = useMemo(() => createStageLedMaterial(), []);
+
+  useFrame(({ clock }) => {
+    if (type === 'led_screen') {
+      ledMaterial.uniforms.uTime.value = clock.getElapsedTime();
+      ledMaterial.uniforms.uFailure.value = isAffectedByFailure ? 1.0 : 0.0;
+      ledMaterial.uniforms.uDimmed.value = isRelocated ? 1.0 : 0.0;
+    }
+  });
+
   const alertEmissive = isAffectedByFailure
     ? '#ef4444'
     : isExposedAlert
@@ -53,23 +67,9 @@ export default function EquipmentModels({
             <boxGeometry args={[5.4, 3.2, 0.3]} />
             <meshStandardMaterial color="#1e293b" roughness={0.5} metalness={0.5} />
           </mesh>
-          {/* LED Display Surface */}
-          <mesh position={[0, 2.2, 0.05]}>
+          {/* LED Display Surface (Custom GLSL Shader) */}
+          <mesh position={[0, 2.2, 0.05]} material={ledMaterial}>
             <boxGeometry args={[5.0, 2.8, 0.08]} />
-            <meshStandardMaterial
-              color={isAffectedByFailure ? '#450a0a' : '#312e81'}
-              emissive={
-                isAffectedByFailure
-                  ? '#ef4444'
-                  : isRelocated
-                    ? '#0f172a'
-                    : '#6366f1'
-              }
-              emissiveIntensity={
-                isAffectedByFailure ? 0.9 : isRelocated ? 0.1 : isNight ? 1.5 : 0.85
-              }
-              roughness={0.2}
-            />
           </mesh>
           {/* Base Stand */}
           <mesh position={[0, 0.35, 0]} castShadow>

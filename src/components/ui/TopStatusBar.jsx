@@ -8,6 +8,11 @@ import {
   ShieldCheck,
   Package,
   Compass,
+  Play,
+  Pause,
+  Zap,
+  HeartPulse,
+  RotateCw,
 } from 'lucide-react';
 import { CROWD_DENSITY_LEVELS } from '../../data/venueData';
 
@@ -17,7 +22,13 @@ export default function TopStatusBar({
   stageFailure,
   crowdDensity,
   equipment,
+  metrics,
+  simMinutes = 0,
+  isSimRunning = true,
+  autoRotate = false,
   onToggleNight,
+  onToggleSimRunning,
+  onToggleAutoRotate,
   onResetCamera,
 }) {
   const crowdInfo = CROWD_DENSITY_LEVELS[crowdDensity];
@@ -58,7 +69,7 @@ export default function TopStatusBar({
       </div>
 
       {/* Live Telemetry Pills */}
-      <div className="hidden lg:flex items-center gap-2.5">
+      <div className="hidden lg:flex items-center gap-2">
         {/* Overall Event Status */}
         <div
           className={`px-2.5 py-1 rounded-md border text-xs font-semibold flex items-center gap-1.5 ${overallStatus.color}`}
@@ -66,6 +77,35 @@ export default function TopStatusBar({
           <span className="w-2 h-2 rounded-full bg-current animate-pulse" />
           <span>{overallStatus.label}</span>
         </div>
+
+        {/* Event Health Score */}
+        {metrics && (
+          <div className="px-2.5 py-1 rounded-md bg-slate-900/90 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5">
+            <HeartPulse className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="text-slate-400">Health:</span>
+            <span
+              className={`font-mono font-bold ${
+                metrics.eventHealthScore >= 80
+                  ? 'text-emerald-400'
+                  : metrics.eventHealthScore >= 55
+                    ? 'text-amber-400'
+                    : 'text-red-400'
+              }`}
+            >
+              {metrics.eventHealthScore}%
+            </span>
+          </div>
+        )}
+
+        {/* Power Load */}
+        {metrics && (
+          <div className="px-2.5 py-1 rounded-md bg-slate-900/90 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5">
+            <Zap className="w-3.5 h-3.5 text-violet-400" />
+            <span className="font-mono text-slate-200">
+              {metrics.powerLoadKw}/{metrics.powerCapacityKw} kW
+            </span>
+          </div>
+        )}
 
         {/* Weather Indicator */}
         <div
@@ -113,8 +153,34 @@ export default function TopStatusBar({
         </div>
       </div>
 
-      {/* View Controls */}
+      {/* View & Sim Controls */}
       <div className="flex items-center gap-2">
+        <button
+          onClick={onToggleSimRunning}
+          className="px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-mono text-cyan-300 flex items-center gap-1.5 transition-colors cursor-pointer"
+          title={isSimRunning ? 'Pause Simulation' : 'Resume Simulation'}
+        >
+          {isSimRunning ? (
+            <Pause className="w-3.5 h-3.5 text-cyan-400" />
+          ) : (
+            <Play className="w-3.5 h-3.5 text-emerald-400" />
+          )}
+          <span>T+{simMinutes}m</span>
+        </button>
+
+        <button
+          onClick={onToggleAutoRotate}
+          className={`px-2.5 py-1.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+            autoRotate
+              ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+          }`}
+          title="Toggle 360° Auto-Rotation"
+        >
+          <RotateCw className={`w-3.5 h-3.5 text-cyan-400 ${autoRotate ? 'animate-spin' : ''}`} />
+          <span className="hidden sm:inline">360°</span>
+        </button>
+
         <button
           onClick={onResetCamera}
           className="px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"

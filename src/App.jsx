@@ -1,60 +1,59 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   CAMERA_PRESETS,
-  CROWD_DENSITY_LEVELS,
-  CROWD_DENSITY_ORDER,
-  INITIAL_EQUIPMENT,
   INITIAL_ZONES,
 } from './data/venueData';
+import { useSimulationStore } from './store/simulationStore';
 import VenueScene from './components/scene/VenueScene';
 import TopStatusBar from './components/ui/TopStatusBar';
 import LeftSidebar from './components/ui/LeftSidebar';
 import RightInspector from './components/ui/RightInspector';
 import DemoControlDock from './components/ui/DemoControlDock';
 
-function formatTime() {
-  return new Date().toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
-
 export default function App() {
-  const [equipment, setEquipment] = useState(INITIAL_EQUIPMENT);
-  const [selectedZoneId, setSelectedZoneId] = useState(null);
-  const [selectedEquipmentId, setSelectedEquipmentId] = useState(null);
+  const {
+    equipment,
+    selectedZoneId,
+    selectedEquipmentId,
+    isRaining,
+    isNight,
+    stageFailure,
+    crowdDensity,
+    crowdEvacuated,
+    isSimRunning,
+    autoRotate,
+    simMinutes,
+    cameraGoal,
+    incidents,
+    metrics,
+    tickSimulation,
+    selectZone,
+    selectEquipment,
+    setCameraGoal,
+    toggleNight,
+    toggleSimRunning,
+    toggleAutoRotate,
+    triggerRain,
+    clearWeather,
+    triggerStageFailure,
+    increaseCrowd,
+    decreaseCrowd,
+    toggleCrowdEvacuation,
+    relocateEquipment,
+    returnEquipment,
+    arriveAtDestination,
+    relocateAllExposed,
+    resetEnvironment,
+  } = useSimulationStore();
 
-  const [isRaining, setIsRaining] = useState(false);
-  const [isNight, setIsNight] = useState(false);
-  const [stageFailure, setStageFailure] = useState(false);
-  const [crowdDensity, setCrowdDensity] = useState('medium');
-  const [cameraGoal, setCameraGoal] = useState(CAMERA_PRESETS.isometric);
+  // Independent simulation progression tick (1s = 1 simulated minute)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      tickSimulation();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [tickSimulation]);
 
-  const [incidents, setIncidents] = useState([
-    {
-      id: 'init-1',
-      severity: 'normal',
-      title: 'Digital Twin Online',
-      message: 'All 9 campus zones and 12 equipment assets reporting nominal telemetry.',
-      time: formatTime(),
-    },
-  ]);
-
-  const addIncident = useCallback((severity, title, message) => {
-    setIncidents((prev) => [
-      {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        severity,
-        title,
-        message,
-        time: formatTime(),
-      },
-      ...prev.slice(0, 18),
-    ]);
-  }, []);
-
-  // Derive dynamic zone statuses & risk levels from simulation state
   const zones = useMemo(() => {
     return INITIAL_ZONES.map((zone) => {
       let status = 'operational';
@@ -73,20 +72,22 @@ export default function App() {
         riskLevel = 'high';
       } else if (
         (zone.id === 'grounds' || zone.id === 'entrance') &&
-        crowdDensity === 'surge'
+        crowdDensity === 'surge' &&
+        !crowdEvacuated
       ) {
         status = 'warning';
         riskLevel = 'high';
       } else if (
         (zone.id === 'grounds' || zone.id === 'food-court') &&
-        crowdDensity === 'high'
+        crowdDensity === 'high' &&
+        !crowdEvacuated
       ) {
         riskLevel = 'medium';
       }
 
       return { ...zone, status, riskLevel };
     });
-  }, [equipment, isRaining, stageFailure, crowdDensity]);
+  }, [equipment, isRaining, stageFailure, crowdDensity, crowdEvacuated]);
 
   const selectedZone = useMemo(
     () => zones.find((z) => z.id === selectedZoneId) || null,
@@ -112,244 +113,21 @@ export default function App() {
     [equipment, isRaining]
   );
 
-  // Selection handlers
-  const handleSelectZone = useCallback(
-    (zoneId, focusCamera = false) => {
-      setSelectedZoneId(zoneId);
-      setSelectedEquipmentId(null);
-      if (focusCamera && zoneId) {
-        const z = INITIAL_ZONES.find((item) => item.id === zoneId);
-        if (z) {
-          setCameraGoal({
-            position: z.cameraPos,
-            target: z.focusTarget,
-          });
-        }
-      }
-    },
-    []
-  );
-
-  const handleSelectEquipment = useCallback(
-    (eqId, focusCamera = false) => {
-      setSelectedEquipmentId(eqId);
-      setSelectedZoneId(null);
-      if (focusCamera && eqId) {
-        const eq = equipment.find((item) => item.id === eqId);
-        if (eq) {
-          const pos = eq.isRelocated ? eq.warehouseSlot : eq.originalPosition;
-          setCameraGoal({
-            position: [pos[0] + 10, pos[1] + 9, pos[2] + 12],
-            target: pos,
-          });
-        }
-      }
-    },
-    [equipment]
-  );
-
-  // Equipment relocation handlers
-  const handleRelocateEquipment = useCallback(
-    (eqId) => {
-      const target = equipment.find((e) => e.id === eqId);
-      if (!target || !target.relocatable || target.isRelocated) return;
-
-      setEquipment((prev) =>
-        prev.map((e) =>
-          e.id === eqId
-            ? {
-                ...e,
-                isRelocated: true,
-                isMoving: true,
-                protectionState: 'relocated',
-                currentLocation: 'In Transit -> Storage Warehouse',
-              }
-            : e
-        )
-      );
-      addIncident(
-        'info',
-        'Equipment Relocation Started',
-        `${target.name} dispatched to Storage Warehouse.`
-      );
-    },
-    [equipment, addIncident]
-  );
-
-  const handleReturnEquipment = useCallback(
-    (eqId) => {
-      const target = equipment.find((e) => e.id === eqId);
-      if (!target || !target.isRelocated) return;
-
-      setEquipment((prev) =>
-        prev.map((e) =>
-          e.id === eqId
-            ? {
-                ...e,
-                isRelocated: false,
-                isMoving: true,
-                protectionState: e.isOutdoor ? 'exposed' : 'protected',
-                currentLocation: `Returning -> ${e.zoneName}`,
-              }
-            : e
-        )
-      );
-      addIncident(
-        'normal',
-        'Equipment Returning',
-        `${target.name} returning to ${target.zoneName}.`
-      );
-    },
-    [equipment, addIncident]
-  );
-
-  const handleArriveAtDestination = useCallback((eqId) => {
-    setEquipment((prev) =>
-      prev.map((e) => {
-        if (e.id !== eqId || !e.isMoving) return e;
-        return {
-          ...e,
-          isMoving: false,
-          currentLocation: e.isRelocated
-            ? 'Storage Warehouse (Protected Bay)'
-            : INITIAL_EQUIPMENT.find((init) => init.id === eqId)?.currentLocation ||
-              e.zoneName,
-        };
-      })
-    );
-  }, []);
-
-  const handleRelocateAllExposed = useCallback(() => {
-    const toMove = equipment.filter(
-      (e) => e.isOutdoor && e.relocatable && !e.isRelocated
-    );
-    if (toMove.length === 0) return;
-
-    setEquipment((prev) =>
-      prev.map((e) =>
-        e.isOutdoor && e.relocatable && !e.isRelocated
-          ? {
-              ...e,
-              isRelocated: true,
-              isMoving: true,
-              protectionState: 'relocated',
-              currentLocation: 'In Transit -> Storage Warehouse',
-            }
-          : e
-      )
-    );
-    addIncident(
-      'info',
-      'Bulk Warehouse Relocation',
-      `Relocating ${toMove.length} exposed outdoor assets to Storage Warehouse.`
-    );
-  }, [equipment, addIncident]);
-
-  // Demo simulation triggers
-  const handleTriggerRain = useCallback(() => {
-    setIsRaining(true);
-    addIncident(
-      'warning',
-      'Heavy Rain Detected',
-      'Outdoor equipment highlighted in red. Relocate vulnerable gear to Warehouse.'
-    );
-  }, [addIncident]);
-
-  const handleClearWeather = useCallback(() => {
-    setIsRaining(false);
-    addIncident(
-      'normal',
-      'Weather Cleared',
-      'Rainfall subsided across campus. Outdoor operations resuming.'
-    );
-  }, [addIncident]);
-
-  const handleTriggerStageFailure = useCallback(() => {
-    setStageFailure((prev) => {
-      const next = !prev;
-      setEquipment((eqList) =>
-        eqList.map((e) =>
-          e.zoneId === 'stage' &&
-          (e.type === 'led_screen' ||
-            e.type === 'lighting' ||
-            e.type === 'stage_structure')
-            ? { ...e, isAffectedByFailure: next }
-            : e
-        )
-      );
-      if (next) {
-        addIncident(
-          'critical',
-          'Main Stage Equipment Failure',
-          'LED Wall & DMX Lighting Rig fault detected! Consider Indoor Auditorium backup.'
-        );
-      } else {
-        addIncident(
-          'normal',
-          'Stage Systems Restored',
-          'Main Stage LED & Lighting subsystems cleared fault state.'
-        );
-      }
-      return next;
-    });
-  }, [addIncident]);
-
-  const handleCrowdIncrease = useCallback(() => {
-    const idx = CROWD_DENSITY_ORDER.indexOf(crowdDensity);
-    if (idx < CROWD_DENSITY_ORDER.length - 1) {
-      const next = CROWD_DENSITY_ORDER[idx + 1];
-      setCrowdDensity(next);
-      const info = CROWD_DENSITY_LEVELS[next];
-      addIncident(
-        next === 'surge' ? 'critical' : 'warning',
-        `Crowd Density: ${info.label}`,
-        `Outdoor ground occupancy reached ${info.percentage}% (${info.count} simulated agents).`
-      );
-    }
-  }, [crowdDensity, addIncident]);
-
-  const handleCrowdDecrease = useCallback(() => {
-    const idx = CROWD_DENSITY_ORDER.indexOf(crowdDensity);
-    if (idx > 0) {
-      const next = CROWD_DENSITY_ORDER[idx - 1];
-      setCrowdDensity(next);
-      const info = CROWD_DENSITY_LEVELS[next];
-      addIncident(
-        'normal',
-        `Crowd Density: ${info.label}`,
-        `Crowd density reduced to ${info.percentage}%.`
-      );
-    }
-  }, [crowdDensity, addIncident]);
-
-  const handleResetEnvironment = useCallback(() => {
-    setEquipment(INITIAL_EQUIPMENT);
-    setSelectedZoneId(null);
-    setSelectedEquipmentId(null);
-    setIsRaining(false);
-    setStageFailure(false);
-    setCrowdDensity('medium');
-    setCameraGoal({ ...CAMERA_PRESETS.isometric });
-    setIncidents([
-      {
-        id: `reset-${Date.now()}`,
-        severity: 'normal',
-        title: 'Environment Reset',
-        message: 'All zones, equipment positions, weather, and crowd levels restored.',
-        time: formatTime(),
-      },
-    ]);
-  }, []);
-
   return (
-    <div className="w-screen h-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden select-none">
+    <div className="w-screen h-screen flex flex-col bg-[#04070f] text-slate-100 overflow-hidden select-none">
       <TopStatusBar
         isRaining={isRaining}
         isNight={isNight}
         stageFailure={stageFailure}
         crowdDensity={crowdDensity}
         equipment={equipment}
-        onToggleNight={() => setIsNight((n) => !n)}
+        metrics={metrics}
+        simMinutes={simMinutes}
+        isSimRunning={isSimRunning}
+        autoRotate={autoRotate}
+        onToggleNight={toggleNight}
+        onToggleSimRunning={toggleSimRunning}
+        onToggleAutoRotate={toggleAutoRotate}
         onResetCamera={() => setCameraGoal({ ...CAMERA_PRESETS.isometric })}
       />
 
@@ -359,59 +137,68 @@ export default function App() {
           equipment={equipment}
           selectedZoneId={selectedZoneId}
           selectedEquipmentId={selectedEquipmentId}
-          onSelectZone={handleSelectZone}
-          onSelectEquipment={handleSelectEquipment}
+          onSelectZone={selectZone}
+          onSelectEquipment={selectEquipment}
           isRaining={isRaining}
         />
 
-        {/* 3D Digital Twin Viewport */}
-        <main className="flex-1 relative min-w-0 bg-slate-900">
+        {/* 3D Digital Twin Viewport (Primary Visual Focus) */}
+        <main className="flex-1 relative min-w-0 bg-[#04070f]">
           <VenueScene
             zones={zones}
             equipment={equipment}
             selectedZoneId={selectedZoneId}
             selectedEquipmentId={selectedEquipmentId}
-            onSelectZone={handleSelectZone}
-            onSelectEquipment={handleSelectEquipment}
-            onArriveAtDestination={handleArriveAtDestination}
+            onSelectZone={selectZone}
+            onSelectEquipment={selectEquipment}
+            onArriveAtDestination={arriveAtDestination}
             isRaining={isRaining}
             isNight={isNight}
             stageFailure={stageFailure}
             crowdDensity={crowdDensity}
             cameraGoal={cameraGoal}
+            autoRotate={autoRotate}
             onCameraGoalReached={() => setCameraGoal(null)}
           />
 
-          {/* Compact Visual Legend Overlay */}
-          <div className="absolute top-3 left-3 z-10 px-3 py-2 rounded-lg bg-slate-950/80 border border-slate-800/90 backdrop-blur-md text-[11px] space-y-1 pointer-events-none">
-            <div className="font-semibold text-slate-300 text-[10px] uppercase tracking-wider mb-1">
-              Asset Status Legend
+          {/* Futuristic Glassmorphic Legend & Live Metrics Overlay */}
+          <div className="absolute top-3 left-3 z-10 px-3 py-2.5 rounded-xl bg-[#050914]/70 border border-white/10 backdrop-blur-xl text-[11px] space-y-1.5 pointer-events-none shadow-2xl">
+            <div className="font-semibold text-cyan-300/90 text-[10px] uppercase tracking-widest">
+              Telemetry Legend
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-              <span className="text-slate-300">Exposed / Failure Alert</span>
+              <span className="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]" />
+              <span className="text-slate-300">Exposed / Critical</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <span className="text-slate-300">Protected / Sheltered</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+              <span className="text-slate-300">Protected / Nominal</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
-              <span className="text-slate-300">Relocated to Warehouse</span>
+              <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+              <span className="text-slate-300">Relocated (Warehouse)</span>
+            </div>
+            <div className="pt-1 border-t border-white/10 flex items-center justify-between gap-4 text-[10px] text-slate-400">
+              <span>Mitigation Saved</span>
+              <span className="text-cyan-300 font-mono font-semibold">
+                ${metrics.mitigationSavingsUsd.toLocaleString()}
+              </span>
             </div>
           </div>
 
           <DemoControlDock
             isRaining={isRaining}
             stageFailure={stageFailure}
+            crowdEvacuated={crowdEvacuated}
             exposedCount={exposedCount}
-            onTriggerRain={handleTriggerRain}
-            onClearWeather={handleClearWeather}
-            onTriggerStageFailure={handleTriggerStageFailure}
-            onCrowdIncrease={handleCrowdIncrease}
-            onCrowdDecrease={handleCrowdDecrease}
-            onRelocateAllExposed={handleRelocateAllExposed}
-            onResetEnvironment={handleResetEnvironment}
+            onTriggerRain={triggerRain}
+            onClearWeather={clearWeather}
+            onTriggerStageFailure={triggerStageFailure}
+            onCrowdIncrease={increaseCrowd}
+            onCrowdDecrease={decreaseCrowd}
+            onToggleCrowdEvacuation={toggleCrowdEvacuation}
+            onRelocateAllExposed={relocateAllExposed}
+            onResetEnvironment={resetEnvironment}
             onSelectCameraPreset={(preset) => setCameraGoal({ ...preset })}
           />
         </main>
@@ -423,12 +210,12 @@ export default function App() {
           incidents={incidents}
           isRaining={isRaining}
           onClearSelection={() => {
-            setSelectedZoneId(null);
-            setSelectedEquipmentId(null);
+            selectZone(null);
+            selectEquipment(null);
           }}
-          onSelectEquipment={handleSelectEquipment}
-          onRelocateEquipment={handleRelocateEquipment}
-          onReturnEquipment={handleReturnEquipment}
+          onSelectEquipment={selectEquipment}
+          onRelocateEquipment={relocateEquipment}
+          onReturnEquipment={returnEquipment}
         />
       </div>
     </div>

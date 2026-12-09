@@ -7,18 +7,21 @@ import {
   RotateCcw,
   Truck,
   Camera,
+  Shield,
 } from 'lucide-react';
 import { CAMERA_PRESETS } from '../../data/venueData';
 
 export default function DemoControlDock({
   isRaining,
   stageFailure,
+  crowdEvacuated,
   exposedCount,
   onTriggerRain,
   onClearWeather,
   onTriggerStageFailure,
   onCrowdIncrease,
   onCrowdDecrease,
+  onToggleCrowdEvacuation,
   onRelocateAllExposed,
   onResetEnvironment,
   onSelectCameraPreset,
@@ -91,6 +94,18 @@ export default function DemoControlDock({
         >
           <UserMinus className="w-3.5 h-3.5 text-amber-400" />
           Crowd -
+        </button>
+
+        <button
+          onClick={onToggleCrowdEvacuation}
+          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+            crowdEvacuated
+              ? 'bg-violet-600 text-white border border-violet-400'
+              : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700'
+          }`}
+        >
+          <Shield className="w-3.5 h-3.5 text-violet-300" />
+          {crowdEvacuated ? 'In Auditorium' : 'Shelter Crowd'}
         </button>
 
         {isRaining && exposedCount > 0 && (
